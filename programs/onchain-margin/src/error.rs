@@ -30,6 +30,8 @@ pub enum ErrorCode {
     WrongFeed,
     #[msg("A price is older than the exchange allows")]
     StalePrice,
+    #[msg("The size must not be zero")]
+    BadSize,
     #[msg("The action would leave equity below initial margin")]
     BelowInitialMargin,
 }

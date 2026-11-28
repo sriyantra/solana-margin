@@ -53,4 +53,12 @@ pub mod onchain_margin {
     pub fn withdraw(ctx: Context<Withdraw>, index: u8, amount: u64) -> Result<()> {
         instructions::user::handle_withdraw(ctx, index, amount)
     }
+
+    pub fn fill(ctx: Context<Fill>, market: u8, size: i64) -> Result<()> {
+        instructions::user::handle_fill(ctx, market, size)
+    }
+
+    pub fn check_health(ctx: Context<CheckHealth>) -> Result<HealthReport> {
+        instructions::user::handle_check_health(ctx)
+    }
 }

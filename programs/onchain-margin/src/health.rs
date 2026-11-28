@@ -8,7 +8,7 @@ use crate::{
 
 /// Reads one price. The feed must be the account the exchange lists, owned
 /// by this program, above zero and no older than the exchange allows.
-fn price(feed: &AccountInfo, listed: &Pubkey, exchange: &Exchange, slot: u64) -> Result<u64> {
+pub fn price(feed: &AccountInfo, listed: &Pubkey, exchange: &Exchange, slot: u64) -> Result<u64> {
     require_keys_eq!(feed.key(), *listed, ErrorCode::WrongFeed);
     require_keys_eq!(*feed.owner, crate::ID, ErrorCode::WrongFeed);
     let feed = PriceFeed::try_deserialize(&mut &feed.try_borrow_data()?[..])?;
@@ -16,6 +16,18 @@ fn price(feed: &AccountInfo, listed: &Pubkey, exchange: &Exchange, slot: u64) ->
     let age = slot.checked_sub(feed.slot).ok_or(ErrorCode::StalePrice)?;
     require!(age <= exchange.max_price_age, ErrorCode::StalePrice);
     Ok(feed.price)
+}
+
+/// The price of the market at `index`, from its place in `feeds`.
+pub fn market_price(
+    exchange: &Exchange,
+    index: usize,
+    feeds: &[AccountInfo],
+    slot: u64,
+) -> Result<u64> {
+    let position = usize::from(exchange.collateral_count) + index;
+    let feed = feeds.get(position).ok_or(ErrorCode::MissingFeed)?;
+    price(feed, &exchange.markets[index].feed, exchange, slot)
 }
 
 /// Equity and margin requirements of `account` at current prices.

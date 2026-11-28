@@ -38,6 +38,16 @@ pub fn value(amount: u64, price: u64, decimals: u8) -> MathResult<u64> {
     narrow(product / unit(decimals)?)
 }
 
+/// Dollar value of `amount` units at `price`, rounded up.
+pub fn value_up(amount: u64, price: u64, decimals: u8) -> MathResult<u64> {
+    let product = u128::from(amount)
+        .checked_mul(u128::from(price))
+        .ok_or(MathError::Overflow)?;
+    let unit = unit(decimals)?;
+    let rounded = product.checked_add(unit - 1).ok_or(MathError::Overflow)?;
+    narrow(rounded / unit)
+}
+
 /// What collateral counts for after its haircut, rounded down.
 pub fn collateral_value(
     amount: u64,
@@ -75,6 +85,88 @@ pub fn unrealized_pnl(size: i64, entry_notional: u64, notional: u64) -> MathResu
     let entry = i128::from(entry_notional);
     let pnl = if size >= 0 { now - entry } else { entry - now };
     i64::try_from(pnl).map_err(|_| MathError::Overflow)
+}
+
+/// A position after a fill, and the profit or loss the fill realized.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Filled {
+    pub size: i64,
+    pub entry_notional: u64,
+    pub realized: i64,
+}
+
+/// What `amount` units cost a buyer (rounded up) or pay a seller (rounded
+/// down).
+fn fill_notional(buy: bool, amount: u64, price: u64, decimals: u8) -> MathResult<u64> {
+    if buy {
+        value_up(amount, price, decimals)
+    } else {
+        value(amount, price, decimals)
+    }
+}
+
+/// Applies a fill of signed `delta` at `price` to a position.
+///
+/// A fill on the position's own side adds to it. A fill on the other side
+/// closes that much of it, realizes the difference from its share of the
+/// entry notional, and opens the remainder as a new position.
+pub fn apply_fill(
+    size: i64,
+    entry_notional: u64,
+    delta: i64,
+    price: u64,
+    decimals: u8,
+) -> MathResult<Filled> {
+    let buy = delta > 0;
+    let new_size = size.checked_add(delta).ok_or(MathError::Overflow)?;
+    // A size must have a negation, or closing it could not be expressed.
+    if delta == i64::MIN || new_size == i64::MIN {
+        return Err(MathError::Overflow);
+    }
+    if size == 0 || (size > 0) == buy {
+        let added = fill_notional(buy, delta.unsigned_abs(), price, decimals)?;
+        return Ok(Filled {
+            size: new_size,
+            entry_notional: entry_notional
+                .checked_add(added)
+                .ok_or(MathError::Overflow)?,
+            realized: 0,
+        });
+    }
+
+    let held = size.unsigned_abs();
+    let closed = delta.unsigned_abs().min(held);
+    let share = u128::from(entry_notional)
+        .checked_mul(u128::from(closed))
+        .ok_or(MathError::Overflow)?;
+    let held_wide = u128::from(held);
+    // The closed part's share of the entry: a long's cost rounds up and a
+    // short's proceeds round down, so the realized amount rounds against
+    // the account. Closing everything releases the entry exactly.
+    let released = if size > 0 {
+        narrow(
+            share
+                .checked_add(held_wide - 1)
+                .ok_or(MathError::Overflow)?
+                / held_wide,
+        )?
+    } else {
+        narrow(share / held_wide)?
+    };
+    let closing = fill_notional(buy, closed, price, decimals)?;
+    let realized = unrealized_pnl(size, released, closing)?;
+
+    let opened = delta.unsigned_abs() - closed;
+    let entry_notional = if opened > 0 {
+        fill_notional(buy, opened, price, decimals)?
+    } else {
+        entry_notional - released
+    };
+    Ok(Filled {
+        size: new_size,
+        entry_notional,
+        realized,
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -180,6 +272,95 @@ mod tests {
         assert_eq!(unrealized_pnl(-5, 100, 70), Ok(30));
         assert_eq!(unrealized_pnl(-5, 100, 130), Ok(-30));
         assert_eq!(unrealized_pnl(1, 0, u64::MAX), Err(MathError::Overflow));
+    }
+
+    #[test]
+    fn value_up_rounds_up() {
+        assert_eq!(value_up(1, 99, 2), Ok(1));
+        assert_eq!(value_up(2, 50, 2), Ok(1));
+        assert_eq!(value_up(0, 50, 2), Ok(0));
+        assert_eq!(value_up(u64::MAX, 2, 0), Err(MathError::Overflow));
+    }
+
+    const P60: u64 = 60_000 * USD;
+    const P62: u64 = 62_000 * USD;
+    const HALF: i64 = BTC as i64 / 2;
+
+    fn filled(size: i64, entry_notional: u64, realized: i64) -> MathResult<Filled> {
+        Ok(Filled {
+            size,
+            entry_notional,
+            realized,
+        })
+    }
+
+    #[test]
+    fn a_fill_opens_and_adds() {
+        assert_eq!(
+            apply_fill(0, 0, HALF, P60, 8),
+            filled(HALF, 30_000 * USD, 0)
+        );
+        assert_eq!(
+            apply_fill(HALF, 30_000 * USD, HALF, P62, 8),
+            filled(2 * HALF, 61_000 * USD, 0)
+        );
+        assert_eq!(
+            apply_fill(-HALF, 30_000 * USD, -HALF, P62, 8),
+            filled(-2 * HALF, 61_000 * USD, 0)
+        );
+    }
+
+    #[test]
+    fn a_fill_on_the_other_side_realizes_profit_and_loss() {
+        assert_eq!(
+            apply_fill(HALF, 30_000 * USD, -HALF / 2, P62, 8),
+            filled(HALF / 2, 15_000 * USD, 500 * USD as i64)
+        );
+        assert_eq!(
+            apply_fill(HALF, 30_000 * USD, -HALF, P62, 8),
+            filled(0, 0, 1_000 * USD as i64)
+        );
+        assert_eq!(
+            apply_fill(-HALF, 30_000 * USD, HALF, P62, 8),
+            filled(0, 0, -1_000 * USD as i64)
+        );
+    }
+
+    #[test]
+    fn a_larger_fill_on_the_other_side_flips_the_position() {
+        assert_eq!(
+            apply_fill(HALF, 30_000 * USD, -3 * HALF, P62, 8),
+            filled(-2 * HALF, 62_000 * USD, 1_000 * USD as i64)
+        );
+    }
+
+    #[test]
+    fn a_fill_rounds_against_the_account() {
+        // 3 units at 0.5 micro-dollars each: a buyer pays 2, a seller gets 1.
+        assert_eq!(apply_fill(0, 0, 3, 50, 2), filled(3, 2, 0));
+        assert_eq!(apply_fill(0, 0, -3, 50, 2), filled(-3, 1, 0));
+        // Closing 1 of 3 units that cost 2: its share of the cost rounds up
+        // to 1 and the sale pays 0.
+        assert_eq!(apply_fill(3, 2, -1, 50, 2), filled(2, 1, -1));
+        // Opening and closing at one price never makes money.
+        let open = apply_fill(0, 0, 3, 50, 2).unwrap();
+        let shut = apply_fill(open.size, open.entry_notional, -3, 50, 2).unwrap();
+        assert_eq!(
+            shut,
+            Filled {
+                size: 0,
+                entry_notional: 0,
+                realized: -1
+            }
+        );
+    }
+
+    #[test]
+    fn a_fill_that_does_not_fit_is_an_error() {
+        assert_eq!(apply_fill(i64::MAX, 0, 1, P60, 8), Err(MathError::Overflow));
+        assert_eq!(apply_fill(0, 0, i64::MAX, P60, 8), Err(MathError::Overflow));
+        assert_eq!(apply_fill(0, 0, i64::MIN, 1, 0), Err(MathError::Overflow));
+        assert_eq!(apply_fill(-1, 1, -i64::MAX, 1, 0), Err(MathError::Overflow));
     }
 
     fn long_half_btc(collateral: u64, price: u64) -> Health {

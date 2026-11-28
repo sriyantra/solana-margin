@@ -69,3 +69,11 @@ pub struct Position {
     /// What the position cost, in micro-dollars.
     pub entry_notional: u64,
 }
+
+/// What `check_health` returns, in micro-dollars.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug)]
+pub struct HealthReport {
+    pub equity: i64,
+    pub initial: u64,
+    pub maintenance: u64,
+}

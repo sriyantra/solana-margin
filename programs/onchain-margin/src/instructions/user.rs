@@ -4,8 +4,9 @@ use anchor_spl::token::{self, Token, TokenAccount, Transfer};
 use crate::{
     constants::*,
     error::ErrorCode,
-    health::account_health,
-    state::{Exchange, MarginAccount},
+    health::{account_health, market_price},
+    math,
+    state::{Exchange, HealthReport, MarginAccount, Position},
 };
 
 #[derive(Accounts)]
@@ -124,4 +125,77 @@ pub fn handle_withdraw(ctx: Context<Withdraw>, index: u8, amount: u64) -> Result
         ),
         amount,
     )
+}
+
+#[derive(Accounts)]
+pub struct Fill<'info> {
+    pub owner: Signer<'info>,
+    #[account(seeds = [EXCHANGE_SEED], bump = exchange.bump)]
+    pub exchange: Account<'info, Exchange>,
+    #[account(mut, seeds = [MARGIN_SEED, owner.key().as_ref()], bump = margin.bump)]
+    pub margin: Account<'info, MarginAccount>,
+}
+
+/// Fills the owner for signed `size` in a market, at the market's price.
+/// There is no order book in this program, so the price feed stands in for
+/// the other side of the trade.
+pub fn handle_fill(ctx: Context<Fill>, market: u8, size: i64) -> Result<()> {
+    require!(size != 0, ErrorCode::BadSize);
+    let exchange = &ctx.accounts.exchange;
+    let index = usize::from(market);
+    require!(
+        index < usize::from(exchange.market_count),
+        ErrorCode::BadIndex
+    );
+
+    let slot = Clock::get()?.slot;
+    let price = market_price(exchange, index, ctx.remaining_accounts, slot)?;
+    let margin = &mut ctx.accounts.margin;
+    let before = margin.positions[index];
+    let filled = math::apply_fill(
+        before.size,
+        before.entry_notional,
+        size,
+        price,
+        exchange.markets[index].decimals,
+    )?;
+    margin.positions[index] = Position {
+        size: filled.size,
+        entry_notional: filled.entry_notional,
+    };
+    margin.cash = margin
+        .cash
+        .checked_add(filled.realized)
+        .ok_or(ErrorCode::Overflow)?;
+
+    // A fill that only shrinks a position lowers risk, so it is allowed
+    // even when the account is already below initial margin.
+    let reduces = filled.size.signum() * before.size.signum() >= 0
+        && filled.size.unsigned_abs() < before.size.unsigned_abs();
+    if !reduces {
+        let health = account_health(exchange, margin, ctx.remaining_accounts, slot)?;
+        require!(health.meets_initial(), ErrorCode::BelowInitialMargin);
+    }
+    Ok(())
+}
+
+#[derive(Accounts)]
+pub struct CheckHealth<'info> {
+    #[account(seeds = [EXCHANGE_SEED], bump = exchange.bump)]
+    pub exchange: Account<'info, Exchange>,
+    pub margin: Account<'info, MarginAccount>,
+}
+
+pub fn handle_check_health(ctx: Context<CheckHealth>) -> Result<HealthReport> {
+    let health = account_health(
+        &ctx.accounts.exchange,
+        &ctx.accounts.margin,
+        ctx.remaining_accounts,
+        Clock::get()?.slot,
+    )?;
+    Ok(HealthReport {
+        equity: health.equity,
+        initial: health.initial,
+        maintenance: health.maintenance,
+    })
 }

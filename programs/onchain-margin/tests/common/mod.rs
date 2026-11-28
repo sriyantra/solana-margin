@@ -216,6 +216,68 @@ impl Env {
         self.withdraw_with(owner, index, mint, owner_tokens, amount, feeds())
     }
 
+    pub fn fill_with(
+        &mut self,
+        owner: &Keypair,
+        market: u8,
+        size: i64,
+        feeds: Vec<AccountMeta>,
+    ) -> Sent {
+        let mut accounts = onchain_margin::accounts::Fill {
+            owner: owner.pubkey(),
+            exchange: exchange(),
+            margin: margin(&owner.pubkey()),
+        }
+        .to_account_metas(None);
+        accounts.extend(feeds);
+        let instruction = Instruction::new_with_bytes(
+            onchain_margin::id(),
+            &onchain_margin::instruction::Fill { market, size }.data(),
+            accounts,
+        );
+        self.send(instruction, owner)
+    }
+
+    pub fn fill(&mut self, owner: &Keypair, market: u8, size: i64) -> Sent {
+        self.fill_with(owner, market, size, feeds())
+    }
+
+    /// Anyone may ask for an account's health. Here the admin pays the fee.
+    pub fn check_health(&mut self, owner: &Pubkey) -> Sent {
+        let mut accounts = onchain_margin::accounts::CheckHealth {
+            exchange: exchange(),
+            margin: margin(owner),
+        }
+        .to_account_metas(None);
+        accounts.extend(feeds());
+        let instruction = Instruction::new_with_bytes(
+            onchain_margin::id(),
+            &onchain_margin::instruction::CheckHealth {}.data(),
+            accounts,
+        );
+        let payer = self.admin.insecure_clone();
+        self.send(instruction, &payer)
+    }
+
+    pub fn health(&mut self, owner: &Keypair) -> onchain_margin::state::HealthReport {
+        let sent = self.check_health(&owner.pubkey()).unwrap();
+        anchor_lang::AnchorDeserialize::deserialize(&mut sent.return_data.data.as_slice()).unwrap()
+    }
+
+    /// A user with `dollars` of dollar collateral deposited.
+    pub fn user_with(&mut self, dollars: u64) -> (Keypair, Pubkey) {
+        let user = self.user();
+        let usdc = self.usdc;
+        let tokens = self.tokens(&usdc, &user.pubkey(), dollars);
+        self.deposit(&user, 0, &usdc, &tokens, dollars).unwrap();
+        (user, tokens)
+    }
+
+    pub fn set_btc(&mut self, dollars: u64) {
+        let admin = self.admin.insecure_clone();
+        self.set_price(&admin, BTC_FEED, dollars * USD).unwrap();
+    }
+
     pub fn funded(&mut self) -> Keypair {
         let key = Keypair::new();
         self.svm.airdrop(&key.pubkey(), 10_000_000_000).unwrap();
