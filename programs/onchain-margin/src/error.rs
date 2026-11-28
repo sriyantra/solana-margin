@@ -16,6 +16,22 @@ pub enum ErrorCode {
     BadPriceAge,
     #[msg("The table is full")]
     TableFull,
+    #[msg("No collateral or market is listed at this index")]
+    BadIndex,
+    #[msg("The amount must be above zero")]
+    BadAmount,
+    #[msg("This vault does not hold the collateral at this index")]
+    WrongVault,
+    #[msg("The account does not hold this much collateral")]
+    InsufficientCollateral,
+    #[msg("A price feed is missing from the instruction")]
+    MissingFeed,
+    #[msg("A price feed is not the one the exchange lists")]
+    WrongFeed,
+    #[msg("A price is older than the exchange allows")]
+    StalePrice,
+    #[msg("The action would leave equity below initial margin")]
+    BelowInitialMargin,
 }
 
 impl From<MathError> for ErrorCode {

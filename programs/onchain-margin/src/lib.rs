@@ -1,5 +1,6 @@
 pub mod constants;
 pub mod error;
+pub mod health;
 pub mod instructions;
 pub mod math;
 pub mod state;
@@ -43,5 +44,13 @@ pub mod onchain_margin {
 
     pub fn open_account(ctx: Context<OpenAccount>) -> Result<()> {
         instructions::user::handle_open_account(ctx)
+    }
+
+    pub fn deposit(ctx: Context<Deposit>, index: u8, amount: u64) -> Result<()> {
+        instructions::user::handle_deposit(ctx, index, amount)
+    }
+
+    pub fn withdraw(ctx: Context<Withdraw>, index: u8, amount: u64) -> Result<()> {
+        instructions::user::handle_withdraw(ctx, index, amount)
     }
 }

@@ -3,7 +3,11 @@
 use {
     anchor_lang::{
         prelude::Pubkey,
-        solana_program::{instruction::Instruction, program_pack::Pack, system_program},
+        solana_program::{
+            instruction::{AccountMeta, Instruction},
+            program_pack::Pack,
+            system_program,
+        },
         AccountDeserialize, InstructionData, ToAccountMetas,
     },
     anchor_spl::token::spl_token,
@@ -31,6 +35,17 @@ pub type Sent = Result<TransactionMetadata, FailedTransactionMetadata>;
 pub struct Env {
     pub svm: LiteSVM,
     pub admin: Keypair,
+    pub usdc: Pubkey,
+    pub wbtc: Pubkey,
+}
+
+/// The feeds an instruction that computes health takes after its own
+/// accounts: every listed collateral, then every listed market.
+pub fn feeds() -> Vec<AccountMeta> {
+    [USDC_FEED, BTC_FEED, BTC_FEED]
+        .into_iter()
+        .map(|id| AccountMeta::new_readonly(feed(id), false))
+        .collect()
 }
 
 pub fn exchange() -> Pubkey {
@@ -60,7 +75,12 @@ impl Env {
         svm.add_program(onchain_margin::id(), bytes).unwrap();
         let admin = Keypair::new();
         svm.airdrop(&admin.pubkey(), 10_000_000_000).unwrap();
-        Self { svm, admin }
+        Self {
+            svm,
+            admin,
+            usdc: Pubkey::default(),
+            wbtc: Pubkey::default(),
+        }
     }
 
     /// A chain with the exchange initialized.
@@ -69,6 +89,131 @@ impl Env {
         let admin = env.admin.insecure_clone();
         env.initialize(&admin, MAX_PRICE_AGE).unwrap();
         env
+    }
+
+    /// A chain with dollar and BTC collateral (10% haircut), one BTC market
+    /// at 10% initial and 5% maintenance margin, and BTC at 60,000.
+    pub fn listed() -> Self {
+        let mut env = Self::initialized();
+        let admin = env.admin.insecure_clone();
+        env.usdc = env.mint(6);
+        env.wbtc = env.mint(8);
+        let (usdc, wbtc) = (env.usdc, env.wbtc);
+        env.create_feed(&admin, USDC_FEED).unwrap();
+        env.create_feed(&admin, BTC_FEED).unwrap();
+        env.add_collateral(&admin, &usdc, USDC_FEED, 0).unwrap();
+        env.add_collateral(&admin, &wbtc, BTC_FEED, 1_000).unwrap();
+        env.add_market(&admin, BTC_FEED, 8, 1_000, 500).unwrap();
+        env.set_price(&admin, USDC_FEED, USD).unwrap();
+        env.set_price(&admin, BTC_FEED, 60_000 * USD).unwrap();
+        env
+    }
+
+    /// A funded user with an open margin account.
+    pub fn user(&mut self) -> Keypair {
+        let user = self.funded();
+        self.open_account(&user).unwrap();
+        user
+    }
+
+    /// Writes a token account holding `amount` straight into the chain.
+    pub fn tokens(&mut self, mint: &Pubkey, owner: &Pubkey, amount: u64) -> Pubkey {
+        let address = Pubkey::new_unique();
+        let mut data = vec![0; spl_token::state::Account::LEN];
+        spl_token::state::Account {
+            mint: *mint,
+            owner: *owner,
+            amount,
+            state: spl_token::state::AccountState::Initialized,
+            ..Default::default()
+        }
+        .pack_into_slice(&mut data);
+        self.svm
+            .set_account(
+                address,
+                Account {
+                    lamports: 1_000_000_000,
+                    data,
+                    owner: spl_token::ID,
+                    executable: false,
+                    rent_epoch: 0,
+                },
+            )
+            .unwrap();
+        address
+    }
+
+    pub fn balance(&self, tokens: &Pubkey) -> u64 {
+        let account = self.svm.get_account(tokens).unwrap();
+        spl_token::state::Account::unpack(&account.data)
+            .unwrap()
+            .amount
+    }
+
+    pub fn account(&self, owner: &Keypair) -> onchain_margin::state::MarginAccount {
+        self.read(&margin(&owner.pubkey()))
+    }
+
+    pub fn deposit(
+        &mut self,
+        owner: &Keypair,
+        index: u8,
+        mint: &Pubkey,
+        owner_tokens: &Pubkey,
+        amount: u64,
+    ) -> Sent {
+        let instruction = Instruction::new_with_bytes(
+            onchain_margin::id(),
+            &onchain_margin::instruction::Deposit { index, amount }.data(),
+            onchain_margin::accounts::Deposit {
+                owner: owner.pubkey(),
+                exchange: exchange(),
+                margin: margin(&owner.pubkey()),
+                vault: vault(mint),
+                owner_tokens: *owner_tokens,
+                token_program: spl_token::ID,
+            }
+            .to_account_metas(None),
+        );
+        self.send(instruction, owner)
+    }
+
+    pub fn withdraw_with(
+        &mut self,
+        owner: &Keypair,
+        index: u8,
+        mint: &Pubkey,
+        owner_tokens: &Pubkey,
+        amount: u64,
+        feeds: Vec<AccountMeta>,
+    ) -> Sent {
+        let mut accounts = onchain_margin::accounts::Withdraw {
+            owner: owner.pubkey(),
+            exchange: exchange(),
+            margin: margin(&owner.pubkey()),
+            vault: vault(mint),
+            owner_tokens: *owner_tokens,
+            token_program: spl_token::ID,
+        }
+        .to_account_metas(None);
+        accounts.extend(feeds);
+        let instruction = Instruction::new_with_bytes(
+            onchain_margin::id(),
+            &onchain_margin::instruction::Withdraw { index, amount }.data(),
+            accounts,
+        );
+        self.send(instruction, owner)
+    }
+
+    pub fn withdraw(
+        &mut self,
+        owner: &Keypair,
+        index: u8,
+        mint: &Pubkey,
+        owner_tokens: &Pubkey,
+        amount: u64,
+    ) -> Sent {
+        self.withdraw_with(owner, index, mint, owner_tokens, amount, feeds())
     }
 
     pub fn funded(&mut self) -> Keypair {
@@ -250,3 +395,5 @@ pub const WRONG_OWNER: u32 = 3007;
 pub const NOT_INITIALIZED: u32 = 3012;
 /// The system program's number for creating an account that exists.
 pub const ALREADY_IN_USE: u32 = 0;
+/// The token program's number for a transfer larger than the balance.
+pub const INSUFFICIENT_FUNDS: u32 = 1;
