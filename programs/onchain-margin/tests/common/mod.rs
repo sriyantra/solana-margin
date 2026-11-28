@@ -264,6 +264,33 @@ impl Env {
         anchor_lang::AnchorDeserialize::deserialize(&mut sent.return_data.data.as_slice()).unwrap()
     }
 
+    pub fn liquidate_as(
+        &mut self,
+        liquidator: &Keypair,
+        liquidator_margin: &Pubkey,
+        target: &Pubkey,
+    ) -> Sent {
+        let mut accounts = onchain_margin::accounts::Liquidate {
+            liquidator: liquidator.pubkey(),
+            exchange: exchange(),
+            margin: margin(target),
+            liquidator_margin: *liquidator_margin,
+        }
+        .to_account_metas(None);
+        accounts.extend(feeds());
+        let instruction = Instruction::new_with_bytes(
+            onchain_margin::id(),
+            &onchain_margin::instruction::Liquidate {}.data(),
+            accounts,
+        );
+        self.send(instruction, liquidator)
+    }
+
+    pub fn liquidate(&mut self, liquidator: &Keypair, target: &Keypair) -> Sent {
+        let own = margin(&liquidator.pubkey());
+        self.liquidate_as(liquidator, &own, &target.pubkey())
+    }
+
     /// A user with `dollars` of dollar collateral deposited.
     pub fn user_with(&mut self, dollars: u64) -> (Keypair, Pubkey) {
         let user = self.user();
@@ -453,6 +480,7 @@ pub fn code(error: onchain_margin::error::ErrorCode) -> u32 {
 /// Anchor's own numbers for the account checks it runs before a handler.
 pub const HAS_ONE: u32 = 2001;
 pub const SEEDS: u32 = 2006;
+pub const DUPLICATE_MUTABLE: u32 = 2040;
 pub const WRONG_OWNER: u32 = 3007;
 pub const NOT_INITIALIZED: u32 = 3012;
 /// The system program's number for creating an account that exists.

@@ -61,4 +61,8 @@ pub mod onchain_margin {
     pub fn check_health(ctx: Context<CheckHealth>) -> Result<HealthReport> {
         instructions::user::handle_check_health(ctx)
     }
+
+    pub fn liquidate(ctx: Context<Liquidate>) -> Result<()> {
+        instructions::liquidate::handle_liquidate(ctx)
+    }
 }

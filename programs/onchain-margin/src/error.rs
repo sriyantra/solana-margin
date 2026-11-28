@@ -34,6 +34,8 @@ pub enum ErrorCode {
     BadSize,
     #[msg("The action would leave equity below initial margin")]
     BelowInitialMargin,
+    #[msg("The account is not below maintenance margin")]
+    NotLiquidatable,
 }
 
 impl From<MathError> for ErrorCode {

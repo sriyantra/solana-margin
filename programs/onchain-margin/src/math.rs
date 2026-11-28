@@ -77,6 +77,17 @@ pub fn margin(notional: u64, rate_bps: u16) -> MathResult<u64> {
     narrow(rounded / bps)
 }
 
+/// A fee of `rate_bps` on `notional`, rounded down.
+pub fn fee(notional: u64, rate_bps: u16) -> MathResult<u64> {
+    if u64::from(rate_bps) > BPS {
+        return Err(MathError::BadRate);
+    }
+    let scaled = u128::from(notional)
+        .checked_mul(u128::from(rate_bps))
+        .ok_or(MathError::Overflow)?;
+    narrow(scaled / u128::from(BPS))
+}
+
 /// Profit or loss of a position of signed `size` that cost `entry_notional`.
 /// A long gains when the notional rises above what it paid, a short when it
 /// falls below what it received.
@@ -263,6 +274,14 @@ mod tests {
         assert_eq!(margin(0, 500), Ok(0));
         assert_eq!(margin(u64::MAX, 10_000), Ok(u64::MAX));
         assert_eq!(margin(1, 10_001), Err(MathError::BadRate));
+    }
+
+    #[test]
+    fn fee_rounds_down() {
+        assert_eq!(fee(26_000 * USD, 100), Ok(260 * USD));
+        assert_eq!(fee(99, 100), Ok(0));
+        assert_eq!(fee(u64::MAX, 10_000), Ok(u64::MAX));
+        assert_eq!(fee(1, 10_001), Err(MathError::BadRate));
     }
 
     #[test]
