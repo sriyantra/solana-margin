@@ -14,7 +14,7 @@ pub use state::*;
 declare_id!("6wi53BkYoZCcUi4YdyW8oQR4yRidu2D9LUobwFMNN4Xa");
 
 #[program]
-pub mod onchain_margin {
+pub mod solana_margin {
     use super::*;
 
     pub fn initialize(ctx: Context<Initialize>, max_price_age: u64) -> Result<()> {

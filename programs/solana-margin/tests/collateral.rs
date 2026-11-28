@@ -3,7 +3,7 @@ mod common;
 use {
     anchor_lang::{solana_program::instruction::Instruction, InstructionData, ToAccountMetas},
     common::*,
-    onchain_margin::{error::ErrorCode, state::PriceFeed},
+    solana_margin::{error::ErrorCode, state::PriceFeed},
     solana_signer::Signer,
 };
 
@@ -59,13 +59,13 @@ fn deposit_refusals() {
     // A token account of the right mint that is not the listed vault.
     let own = env.tokens(&usdc, &user.pubkey(), 0);
     let instruction = Instruction::new_with_bytes(
-        onchain_margin::id(),
-        &onchain_margin::instruction::Deposit {
+        solana_margin::id(),
+        &solana_margin::instruction::Deposit {
             index: USDC_INDEX,
             amount: USD,
         }
         .data(),
-        onchain_margin::accounts::Deposit {
+        solana_margin::accounts::Deposit {
             owner: user.pubkey(),
             exchange: exchange(),
             margin: margin(&user.pubkey()),

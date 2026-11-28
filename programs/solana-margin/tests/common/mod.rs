@@ -15,9 +15,9 @@ use {
         types::{FailedTransactionMetadata, TransactionMetadata},
         LiteSVM,
     },
-    onchain_margin::constants::*,
     solana_account::Account,
     solana_keypair::Keypair,
+    solana_margin::constants::*,
     solana_message::{Message, VersionedMessage},
     solana_signer::Signer,
     solana_transaction::versioned::VersionedTransaction,
@@ -49,19 +49,19 @@ pub fn feeds() -> Vec<AccountMeta> {
 }
 
 pub fn exchange() -> Pubkey {
-    Pubkey::find_program_address(&[EXCHANGE_SEED], &onchain_margin::id()).0
+    Pubkey::find_program_address(&[EXCHANGE_SEED], &solana_margin::id()).0
 }
 
 pub fn feed(id: u8) -> Pubkey {
-    Pubkey::find_program_address(&[FEED_SEED, &[id]], &onchain_margin::id()).0
+    Pubkey::find_program_address(&[FEED_SEED, &[id]], &solana_margin::id()).0
 }
 
 pub fn vault(mint: &Pubkey) -> Pubkey {
-    Pubkey::find_program_address(&[VAULT_SEED, mint.as_ref()], &onchain_margin::id()).0
+    Pubkey::find_program_address(&[VAULT_SEED, mint.as_ref()], &solana_margin::id()).0
 }
 
 pub fn margin(owner: &Pubkey) -> Pubkey {
-    Pubkey::find_program_address(&[MARGIN_SEED, owner.as_ref()], &onchain_margin::id()).0
+    Pubkey::find_program_address(&[MARGIN_SEED, owner.as_ref()], &solana_margin::id()).0
 }
 
 impl Env {
@@ -70,9 +70,9 @@ impl Env {
         let mut svm = LiteSVM::new();
         let bytes = include_bytes!(concat!(
             env!("CARGO_TARGET_TMPDIR"),
-            "/../deploy/onchain_margin.so"
+            "/../deploy/solana_margin.so"
         ));
-        svm.add_program(onchain_margin::id(), bytes).unwrap();
+        svm.add_program(solana_margin::id(), bytes).unwrap();
         let admin = Keypair::new();
         svm.airdrop(&admin.pubkey(), 10_000_000_000).unwrap();
         Self {
@@ -150,7 +150,7 @@ impl Env {
             .amount
     }
 
-    pub fn account(&self, owner: &Keypair) -> onchain_margin::state::MarginAccount {
+    pub fn account(&self, owner: &Keypair) -> solana_margin::state::MarginAccount {
         self.read(&margin(&owner.pubkey()))
     }
 
@@ -163,9 +163,9 @@ impl Env {
         amount: u64,
     ) -> Sent {
         let instruction = Instruction::new_with_bytes(
-            onchain_margin::id(),
-            &onchain_margin::instruction::Deposit { index, amount }.data(),
-            onchain_margin::accounts::Deposit {
+            solana_margin::id(),
+            &solana_margin::instruction::Deposit { index, amount }.data(),
+            solana_margin::accounts::Deposit {
                 owner: owner.pubkey(),
                 exchange: exchange(),
                 margin: margin(&owner.pubkey()),
@@ -187,7 +187,7 @@ impl Env {
         amount: u64,
         feeds: Vec<AccountMeta>,
     ) -> Sent {
-        let mut accounts = onchain_margin::accounts::Withdraw {
+        let mut accounts = solana_margin::accounts::Withdraw {
             owner: owner.pubkey(),
             exchange: exchange(),
             margin: margin(&owner.pubkey()),
@@ -198,8 +198,8 @@ impl Env {
         .to_account_metas(None);
         accounts.extend(feeds);
         let instruction = Instruction::new_with_bytes(
-            onchain_margin::id(),
-            &onchain_margin::instruction::Withdraw { index, amount }.data(),
+            solana_margin::id(),
+            &solana_margin::instruction::Withdraw { index, amount }.data(),
             accounts,
         );
         self.send(instruction, owner)
@@ -223,7 +223,7 @@ impl Env {
         size: i64,
         feeds: Vec<AccountMeta>,
     ) -> Sent {
-        let mut accounts = onchain_margin::accounts::Fill {
+        let mut accounts = solana_margin::accounts::Fill {
             owner: owner.pubkey(),
             exchange: exchange(),
             margin: margin(&owner.pubkey()),
@@ -231,8 +231,8 @@ impl Env {
         .to_account_metas(None);
         accounts.extend(feeds);
         let instruction = Instruction::new_with_bytes(
-            onchain_margin::id(),
-            &onchain_margin::instruction::Fill { market, size }.data(),
+            solana_margin::id(),
+            &solana_margin::instruction::Fill { market, size }.data(),
             accounts,
         );
         self.send(instruction, owner)
@@ -244,22 +244,22 @@ impl Env {
 
     /// Anyone may ask for an account's health. Here the admin pays the fee.
     pub fn check_health(&mut self, owner: &Pubkey) -> Sent {
-        let mut accounts = onchain_margin::accounts::CheckHealth {
+        let mut accounts = solana_margin::accounts::CheckHealth {
             exchange: exchange(),
             margin: margin(owner),
         }
         .to_account_metas(None);
         accounts.extend(feeds());
         let instruction = Instruction::new_with_bytes(
-            onchain_margin::id(),
-            &onchain_margin::instruction::CheckHealth {}.data(),
+            solana_margin::id(),
+            &solana_margin::instruction::CheckHealth {}.data(),
             accounts,
         );
         let payer = self.admin.insecure_clone();
         self.send(instruction, &payer)
     }
 
-    pub fn health(&mut self, owner: &Keypair) -> onchain_margin::state::HealthReport {
+    pub fn health(&mut self, owner: &Keypair) -> solana_margin::state::HealthReport {
         let sent = self.check_health(&owner.pubkey()).unwrap();
         anchor_lang::AnchorDeserialize::deserialize(&mut sent.return_data.data.as_slice()).unwrap()
     }
@@ -270,7 +270,7 @@ impl Env {
         liquidator_margin: &Pubkey,
         target: &Pubkey,
     ) -> Sent {
-        let mut accounts = onchain_margin::accounts::Liquidate {
+        let mut accounts = solana_margin::accounts::Liquidate {
             liquidator: liquidator.pubkey(),
             exchange: exchange(),
             margin: margin(target),
@@ -279,8 +279,8 @@ impl Env {
         .to_account_metas(None);
         accounts.extend(feeds());
         let instruction = Instruction::new_with_bytes(
-            onchain_margin::id(),
-            &onchain_margin::instruction::Liquidate {}.data(),
+            solana_margin::id(),
+            &solana_margin::instruction::Liquidate {}.data(),
             accounts,
         );
         self.send(instruction, liquidator)
@@ -355,9 +355,9 @@ impl Env {
 
     pub fn initialize(&mut self, admin: &Keypair, max_price_age: u64) -> Sent {
         let instruction = Instruction::new_with_bytes(
-            onchain_margin::id(),
-            &onchain_margin::instruction::Initialize { max_price_age }.data(),
-            onchain_margin::accounts::Initialize {
+            solana_margin::id(),
+            &solana_margin::instruction::Initialize { max_price_age }.data(),
+            solana_margin::accounts::Initialize {
                 admin: admin.pubkey(),
                 exchange: exchange(),
                 system_program: system_program::ID,
@@ -369,9 +369,9 @@ impl Env {
 
     pub fn create_feed(&mut self, admin: &Keypair, id: u8) -> Sent {
         let instruction = Instruction::new_with_bytes(
-            onchain_margin::id(),
-            &onchain_margin::instruction::CreateFeed { id }.data(),
-            onchain_margin::accounts::CreateFeed {
+            solana_margin::id(),
+            &solana_margin::instruction::CreateFeed { id }.data(),
+            solana_margin::accounts::CreateFeed {
                 admin: admin.pubkey(),
                 exchange: exchange(),
                 feed: feed(id),
@@ -384,9 +384,9 @@ impl Env {
 
     pub fn set_price(&mut self, admin: &Keypair, id: u8, price: u64) -> Sent {
         let instruction = Instruction::new_with_bytes(
-            onchain_margin::id(),
-            &onchain_margin::instruction::SetPrice { price }.data(),
-            onchain_margin::accounts::SetPrice {
+            solana_margin::id(),
+            &solana_margin::instruction::SetPrice { price }.data(),
+            solana_margin::accounts::SetPrice {
                 admin: admin.pubkey(),
                 exchange: exchange(),
                 feed: feed(id),
@@ -404,9 +404,9 @@ impl Env {
         haircut_bps: u16,
     ) -> Sent {
         let instruction = Instruction::new_with_bytes(
-            onchain_margin::id(),
-            &onchain_margin::instruction::AddCollateral { haircut_bps }.data(),
-            onchain_margin::accounts::AddCollateral {
+            solana_margin::id(),
+            &solana_margin::instruction::AddCollateral { haircut_bps }.data(),
+            solana_margin::accounts::AddCollateral {
                 admin: admin.pubkey(),
                 exchange: exchange(),
                 mint: *mint,
@@ -429,14 +429,14 @@ impl Env {
         maintenance_bps: u16,
     ) -> Sent {
         let instruction = Instruction::new_with_bytes(
-            onchain_margin::id(),
-            &onchain_margin::instruction::AddMarket {
+            solana_margin::id(),
+            &solana_margin::instruction::AddMarket {
                 decimals,
                 initial_bps,
                 maintenance_bps,
             }
             .data(),
-            onchain_margin::accounts::AddMarket {
+            solana_margin::accounts::AddMarket {
                 admin: admin.pubkey(),
                 exchange: exchange(),
                 feed: feed(feed_id),
@@ -448,9 +448,9 @@ impl Env {
 
     pub fn open_account(&mut self, owner: &Keypair) -> Sent {
         let instruction = Instruction::new_with_bytes(
-            onchain_margin::id(),
-            &onchain_margin::instruction::OpenAccount {}.data(),
-            onchain_margin::accounts::OpenAccount {
+            solana_margin::id(),
+            &solana_margin::instruction::OpenAccount {}.data(),
+            solana_margin::accounts::OpenAccount {
                 owner: owner.pubkey(),
                 margin: margin(&owner.pubkey()),
                 system_program: system_program::ID,
@@ -473,7 +473,7 @@ pub fn custom_error(sent: Sent) -> u32 {
     text[start..end].parse().unwrap()
 }
 
-pub fn code(error: onchain_margin::error::ErrorCode) -> u32 {
+pub fn code(error: solana_margin::error::ErrorCode) -> u32 {
     error.into()
 }
 

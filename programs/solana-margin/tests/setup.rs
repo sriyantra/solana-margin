@@ -2,7 +2,7 @@ mod common;
 
 use {
     common::*,
-    onchain_margin::{error::ErrorCode, state::*},
+    solana_margin::{error::ErrorCode, state::*},
     solana_signer::Signer,
 };
 

@@ -1,4 +1,4 @@
-# onchain-margin
+# solana-margin
 
 A Solana program that keeps one cross-margined account per user: collateral
 in more than one token, perpetual positions, an initial margin check on

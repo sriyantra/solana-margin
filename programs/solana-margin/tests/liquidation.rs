@@ -2,7 +2,7 @@ mod common;
 
 use {
     common::*,
-    onchain_margin::{
+    solana_margin::{
         error::ErrorCode,
         state::{HealthReport, Position, PriceFeed},
     },
