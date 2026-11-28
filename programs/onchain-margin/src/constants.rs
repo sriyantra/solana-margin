@@ -1,10 +1,7 @@
-use anchor_lang::prelude::*;
+pub const EXCHANGE_SEED: &[u8] = b"exchange";
+pub const FEED_SEED: &[u8] = b"feed";
+pub const VAULT_SEED: &[u8] = b"vault";
+pub const MARGIN_SEED: &[u8] = b"margin";
 
-#[constant]
-pub const COUNTER_SEED: &[u8] = b"counter";
-
-#[constant]
-pub const HELLO_WORLD_LAMPORTS: u64 = 1;
-
-#[constant]
-pub const MAX_COUNT: u64 = 10;
+pub const MAX_COLLATERALS: usize = 2;
+pub const MAX_MARKETS: usize = 4;

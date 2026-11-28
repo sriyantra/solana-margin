@@ -16,11 +16,32 @@ declare_id!("6wi53BkYoZCcUi4YdyW8oQR4yRidu2D9LUobwFMNN4Xa");
 pub mod onchain_margin {
     use super::*;
 
-    pub fn initialize(ctx: Context<Initialize>) -> Result<()> {
-        crate::instructions::initialize::handle_initialize(ctx)
+    pub fn initialize(ctx: Context<Initialize>, max_price_age: u64) -> Result<()> {
+        instructions::admin::handle_initialize(ctx, max_price_age)
     }
 
-    pub fn increment(ctx: Context<Increment>) -> Result<()> {
-        crate::instructions::increment::handle_increment(ctx)
+    pub fn create_feed(ctx: Context<CreateFeed>, id: u8) -> Result<()> {
+        instructions::admin::handle_create_feed(ctx, id)
+    }
+
+    pub fn set_price(ctx: Context<SetPrice>, price: u64) -> Result<()> {
+        instructions::admin::handle_set_price(ctx, price)
+    }
+
+    pub fn add_collateral(ctx: Context<AddCollateral>, haircut_bps: u16) -> Result<()> {
+        instructions::admin::handle_add_collateral(ctx, haircut_bps)
+    }
+
+    pub fn add_market(
+        ctx: Context<AddMarket>,
+        decimals: u8,
+        initial_bps: u16,
+        maintenance_bps: u16,
+    ) -> Result<()> {
+        instructions::admin::handle_add_market(ctx, decimals, initial_bps, maintenance_bps)
+    }
+
+    pub fn open_account(ctx: Context<OpenAccount>) -> Result<()> {
+        instructions::user::handle_open_account(ctx)
     }
 }
