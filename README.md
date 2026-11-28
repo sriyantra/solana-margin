@@ -56,7 +56,7 @@ The instructions are written with Anchor. What each one checks:
 ## Tests
 
 ```sh
-anchor build        # Anchor CLI 1.2.2, Agave CLI 4.4.2
+cargo build-sbf     # Agave CLI 4.4.2. `anchor build` (Anchor CLI 1.2.2) also works
 cargo test
 ```
 
@@ -114,3 +114,7 @@ and are left out of the table.
 - Selling collateral to cover a debt. The debt is held against it.
 - Closing accounts, delisting, and changing rates after listing.
 - Whoever calls `initialize` first becomes the admin.
+
+## License
+
+MIT
