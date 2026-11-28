@@ -200,12 +200,11 @@ fn liquidation_refusals() {
     let stranger = env.funded();
     env.set_btc(52_000);
 
-    // An account cannot liquidate itself: Anchor refuses one account
-    // passed as two writable ones.
+    // An account cannot liquidate itself.
     let own = margin(&user.pubkey());
     assert_eq!(
         custom_error(env.liquidate_as(&user, &own, &user.pubkey())),
-        DUPLICATE_MUTABLE
+        code(ErrorCode::SelfLiquidation)
     );
     // The receiving account must be the signer's own.
     let other = margin(&liquidator.pubkey());

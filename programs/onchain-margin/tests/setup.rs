@@ -87,8 +87,9 @@ fn add_collateral_lists_the_mint_and_opens_its_vault() {
             mint: wbtc,
             vault: vault(&wbtc),
             feed: feed(BTC_FEED),
-            decimals: 8,
             haircut_bps: 1_000,
+            decimals: 8,
+            _padding: [0; 1],
         }
     );
 
@@ -169,9 +170,10 @@ fn add_market_checks_its_rates() {
         exchange.markets[0],
         Market {
             feed: feed(BTC_FEED),
-            decimals: 8,
             initial_bps: 1_000,
             maintenance_bps: 500,
+            decimals: 8,
+            _padding: [0; 1],
         }
     );
 }

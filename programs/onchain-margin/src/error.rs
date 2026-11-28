@@ -36,6 +36,8 @@ pub enum ErrorCode {
     BelowInitialMargin,
     #[msg("The account is not below maintenance margin")]
     NotLiquidatable,
+    #[msg("An account cannot liquidate itself")]
+    SelfLiquidation,
 }
 
 impl From<MathError> for ErrorCode {

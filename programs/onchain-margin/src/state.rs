@@ -2,41 +2,45 @@ use anchor_lang::prelude::*;
 
 use crate::constants::{MAX_COLLATERALS, MAX_MARKETS};
 
+// `Exchange` and `MarginAccount` are read in place from the account's bytes
+// instead of being decoded into a copy. That needs a fixed layout with no
+// gaps, so fields are ordered widest first and padded by hand.
+
 /// The one account that holds the exchange's rules: who may change them,
 /// which assets count as collateral and which markets can be traded.
-#[account]
-#[derive(InitSpace)]
+#[account(zero_copy)]
 pub struct Exchange {
     pub admin: Pubkey,
-    pub bump: u8,
     /// A price older than this many slots is refused.
     pub max_price_age: u64,
-    pub collateral_count: u8,
-    pub market_count: u8,
     pub collaterals: [Collateral; MAX_COLLATERALS],
     pub markets: [Market; MAX_MARKETS],
+    pub collateral_count: u8,
+    pub market_count: u8,
+    pub bump: u8,
+    pub _padding: [u8; 5],
 }
 
-#[derive(
-    AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Default, PartialEq, Eq, Debug,
-)]
+#[zero_copy]
+#[derive(Default, PartialEq, Eq, Debug)]
 pub struct Collateral {
     pub mint: Pubkey,
     /// The token account that holds every deposit of this mint.
     pub vault: Pubkey,
     pub feed: Pubkey,
-    pub decimals: u8,
     pub haircut_bps: u16,
+    pub decimals: u8,
+    pub _padding: [u8; 1],
 }
 
-#[derive(
-    AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Default, PartialEq, Eq, Debug,
-)]
+#[zero_copy]
+#[derive(Default, PartialEq, Eq, Debug)]
 pub struct Market {
     pub feed: Pubkey,
-    pub decimals: u8,
     pub initial_bps: u16,
     pub maintenance_bps: u16,
+    pub decimals: u8,
+    pub _padding: [u8; 1],
 }
 
 /// A price the admin publishes, in micro-dollars per whole unit.
@@ -51,20 +55,19 @@ pub struct PriceFeed {
 
 /// One user's collateral and positions. `collateral[i]` is an amount of
 /// `Exchange::collaterals[i]`, and `positions[i]` is in `Exchange::markets[i]`.
-#[account]
-#[derive(InitSpace)]
+#[account(zero_copy)]
 pub struct MarginAccount {
     pub owner: Pubkey,
-    pub bump: u8,
     /// Realized profit and loss, in micro-dollars.
     pub cash: i64,
     pub collateral: [u64; MAX_COLLATERALS],
     pub positions: [Position; MAX_MARKETS],
+    pub bump: u8,
+    pub _padding: [u8; 7],
 }
 
-#[derive(
-    AnchorSerialize, AnchorDeserialize, InitSpace, Clone, Copy, Default, PartialEq, Eq, Debug,
-)]
+#[zero_copy]
+#[derive(Default, PartialEq, Eq, Debug)]
 pub struct Position {
     /// Signed size in the market's smallest unit. Positive is long.
     pub size: i64,

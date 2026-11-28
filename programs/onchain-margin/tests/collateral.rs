@@ -90,7 +90,7 @@ fn deposit_needs_an_open_account() {
     let dollars = env.tokens(&usdc, &stranger.pubkey(), USD);
     assert_eq!(
         custom_error(env.deposit(&stranger, USDC_INDEX, &usdc, &dollars, USD)),
-        NOT_INITIALIZED
+        WRONG_OWNER
     );
 }
 

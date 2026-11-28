@@ -11,18 +11,21 @@ use crate::{
 #[derive(Accounts)]
 pub struct Liquidate<'info> {
     pub liquidator: Signer<'info>,
-    #[account(seeds = [EXCHANGE_SEED], bump = exchange.bump)]
-    pub exchange: Account<'info, Exchange>,
+    #[account(seeds = [EXCHANGE_SEED], bump = exchange.load()?.bump)]
+    pub exchange: AccountLoader<'info, Exchange>,
     /// The account being liquidated. Any account may be named: the check
     /// that protects it is its own health, not who is asking.
-    #[account(mut)]
-    pub margin: Account<'info, MarginAccount>,
+    #[account(
+        mut,
+        constraint = margin.key() != liquidator_margin.key() @ ErrorCode::SelfLiquidation
+    )]
+    pub margin: AccountLoader<'info, MarginAccount>,
     #[account(
         mut,
         seeds = [MARGIN_SEED, liquidator.key().as_ref()],
-        bump = liquidator_margin.bump
+        bump = liquidator_margin.load()?.bump
     )]
-    pub liquidator_margin: Account<'info, MarginAccount>,
+    pub liquidator_margin: AccountLoader<'info, MarginAccount>,
 }
 
 fn add_cash(account: &mut MarginAccount, amount: i64) -> Result<()> {
@@ -38,15 +41,15 @@ fn add_cash(account: &mut MarginAccount, amount: i64) -> Result<()> {
 /// a fee on the notional moved. The liquidator must meet initial margin on
 /// what it ends up holding.
 pub fn handle_liquidate(ctx: Context<Liquidate>) -> Result<()> {
-    let exchange = &ctx.accounts.exchange;
+    let exchange = &*ctx.accounts.exchange.load()?;
     let feeds = ctx.remaining_accounts;
     let slot = Clock::get()?.slot;
 
-    let health = account_health(exchange, &ctx.accounts.margin, feeds, slot)?;
+    let liquidated = &mut *ctx.accounts.margin.load_mut()?;
+    let liquidator = &mut *ctx.accounts.liquidator_margin.load_mut()?;
+    let health = account_health(exchange, liquidated, feeds, slot)?;
     require!(health.is_liquidatable(), ErrorCode::NotLiquidatable);
 
-    let liquidated = &mut ctx.accounts.margin;
-    let liquidator = &mut ctx.accounts.liquidator_margin;
     for index in 0..usize::from(exchange.market_count) {
         let position = liquidated.positions[index];
         if position.size == 0 {

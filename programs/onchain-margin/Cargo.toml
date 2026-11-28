@@ -23,6 +23,7 @@ custom-panic = []
 [dependencies]
 anchor-lang = "1.2.2"
 anchor-spl = "1.2.2"
+bytemuck = { version = "1", features = ["derive", "min_const_generics"] }
 
 [dev-dependencies]
 # Cargo.lock pins LiteSVM's Rust-1.89-compatible dependency graph.

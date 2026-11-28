@@ -480,7 +480,6 @@ pub fn code(error: onchain_margin::error::ErrorCode) -> u32 {
 /// Anchor's own numbers for the account checks it runs before a handler.
 pub const HAS_ONE: u32 = 2001;
 pub const SEEDS: u32 = 2006;
-pub const DUPLICATE_MUTABLE: u32 = 2040;
 pub const WRONG_OWNER: u32 = 3007;
 pub const NOT_INITIALIZED: u32 = 3012;
 /// The system program's number for creating an account that exists.

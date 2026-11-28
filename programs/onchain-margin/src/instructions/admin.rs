@@ -15,17 +15,17 @@ pub struct Initialize<'info> {
     #[account(
         init,
         payer = admin,
-        space = 8 + Exchange::INIT_SPACE,
+        space = 8 + std::mem::size_of::<Exchange>(),
         seeds = [EXCHANGE_SEED],
         bump
     )]
-    pub exchange: Account<'info, Exchange>,
+    pub exchange: AccountLoader<'info, Exchange>,
     pub system_program: Program<'info, System>,
 }
 
 pub fn handle_initialize(ctx: Context<Initialize>, max_price_age: u64) -> Result<()> {
     require!(max_price_age > 0, ErrorCode::BadPriceAge);
-    let exchange = &mut ctx.accounts.exchange;
+    let mut exchange = ctx.accounts.exchange.load_init()?;
     exchange.admin = ctx.accounts.admin.key();
     exchange.bump = ctx.bumps.exchange;
     exchange.max_price_age = max_price_age;
@@ -37,8 +37,8 @@ pub fn handle_initialize(ctx: Context<Initialize>, max_price_age: u64) -> Result
 pub struct CreateFeed<'info> {
     #[account(mut)]
     pub admin: Signer<'info>,
-    #[account(seeds = [EXCHANGE_SEED], bump = exchange.bump, has_one = admin)]
-    pub exchange: Account<'info, Exchange>,
+    #[account(seeds = [EXCHANGE_SEED], bump = exchange.load()?.bump, has_one = admin)]
+    pub exchange: AccountLoader<'info, Exchange>,
     #[account(
         init,
         payer = admin,
@@ -60,8 +60,8 @@ pub fn handle_create_feed(ctx: Context<CreateFeed>, id: u8) -> Result<()> {
 #[derive(Accounts)]
 pub struct SetPrice<'info> {
     pub admin: Signer<'info>,
-    #[account(seeds = [EXCHANGE_SEED], bump = exchange.bump, has_one = admin)]
-    pub exchange: Account<'info, Exchange>,
+    #[account(seeds = [EXCHANGE_SEED], bump = exchange.load()?.bump, has_one = admin)]
+    pub exchange: AccountLoader<'info, Exchange>,
     #[account(mut, seeds = [FEED_SEED, &[feed.id]], bump = feed.bump)]
     pub feed: Account<'info, PriceFeed>,
 }
@@ -78,8 +78,8 @@ pub fn handle_set_price(ctx: Context<SetPrice>, price: u64) -> Result<()> {
 pub struct AddCollateral<'info> {
     #[account(mut)]
     pub admin: Signer<'info>,
-    #[account(mut, seeds = [EXCHANGE_SEED], bump = exchange.bump, has_one = admin)]
-    pub exchange: Account<'info, Exchange>,
+    #[account(mut, seeds = [EXCHANGE_SEED], bump = exchange.load()?.bump, has_one = admin)]
+    pub exchange: AccountLoader<'info, Exchange>,
     pub mint: Account<'info, Mint>,
     #[account(seeds = [FEED_SEED, &[feed.id]], bump = feed.bump)]
     pub feed: Account<'info, PriceFeed>,
@@ -98,19 +98,19 @@ pub struct AddCollateral<'info> {
 
 pub fn handle_add_collateral(ctx: Context<AddCollateral>, haircut_bps: u16) -> Result<()> {
     require!(u64::from(haircut_bps) <= BPS, ErrorCode::BadRate);
-    let mint = ctx.accounts.mint.key();
     let decimals = ctx.accounts.mint.decimals;
     require!(decimals <= MAX_DECIMALS, ErrorCode::BadDecimals);
 
-    let exchange = &mut ctx.accounts.exchange;
+    let mut exchange = ctx.accounts.exchange.load_mut()?;
     let count = usize::from(exchange.collateral_count);
     require!(count < MAX_COLLATERALS, ErrorCode::TableFull);
     exchange.collaterals[count] = Collateral {
-        mint,
+        mint: ctx.accounts.mint.key(),
         vault: ctx.accounts.vault.key(),
         feed: ctx.accounts.feed.key(),
-        decimals,
         haircut_bps,
+        decimals,
+        _padding: [0; 1],
     };
     exchange.collateral_count += 1;
     Ok(())
@@ -119,8 +119,8 @@ pub fn handle_add_collateral(ctx: Context<AddCollateral>, haircut_bps: u16) -> R
 #[derive(Accounts)]
 pub struct AddMarket<'info> {
     pub admin: Signer<'info>,
-    #[account(mut, seeds = [EXCHANGE_SEED], bump = exchange.bump, has_one = admin)]
-    pub exchange: Account<'info, Exchange>,
+    #[account(mut, seeds = [EXCHANGE_SEED], bump = exchange.load()?.bump, has_one = admin)]
+    pub exchange: AccountLoader<'info, Exchange>,
     #[account(seeds = [FEED_SEED, &[feed.id]], bump = feed.bump)]
     pub feed: Account<'info, PriceFeed>,
 }
@@ -137,14 +137,15 @@ pub fn handle_add_market(
         ErrorCode::BadRate
     );
 
-    let exchange = &mut ctx.accounts.exchange;
+    let mut exchange = ctx.accounts.exchange.load_mut()?;
     let count = usize::from(exchange.market_count);
     require!(count < MAX_MARKETS, ErrorCode::TableFull);
     exchange.markets[count] = Market {
         feed: ctx.accounts.feed.key(),
-        decimals,
         initial_bps,
         maintenance_bps,
+        decimals,
+        _padding: [0; 1],
     };
     exchange.market_count += 1;
     Ok(())
