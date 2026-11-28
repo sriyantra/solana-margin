@@ -85,6 +85,7 @@ fn add_collateral_lists_the_mint_and_opens_its_vault() {
         exchange.collaterals[1],
         Collateral {
             mint: wbtc,
+            vault: vault(&wbtc),
             feed: feed(BTC_FEED),
             decimals: 8,
             haircut_bps: 1_000,

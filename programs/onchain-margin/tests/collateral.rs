@@ -1,6 +1,7 @@
 mod common;
 
 use {
+    anchor_lang::{solana_program::instruction::Instruction, InstructionData, ToAccountMetas},
     common::*,
     onchain_margin::{error::ErrorCode, state::PriceFeed},
     solana_signer::Signer,
@@ -53,6 +54,30 @@ fn deposit_refusals() {
     assert_eq!(
         custom_error(env.deposit(&user, USDC_INDEX, &usdc, &dollars, 5_001 * USD)),
         INSUFFICIENT_FUNDS
+    );
+
+    // A token account of the right mint that is not the listed vault.
+    let own = env.tokens(&usdc, &user.pubkey(), 0);
+    let instruction = Instruction::new_with_bytes(
+        onchain_margin::id(),
+        &onchain_margin::instruction::Deposit {
+            index: USDC_INDEX,
+            amount: USD,
+        }
+        .data(),
+        onchain_margin::accounts::Deposit {
+            owner: user.pubkey(),
+            exchange: exchange(),
+            margin: margin(&user.pubkey()),
+            vault: own,
+            owner_tokens: dollars,
+            token_program: anchor_spl::token::spl_token::ID,
+        }
+        .to_account_metas(None),
+    );
+    assert_eq!(
+        custom_error(env.send(instruction, &user)),
+        code(ErrorCode::WrongVault)
     );
     assert_eq!(env.account(&user).collateral, [0, 0]);
 }

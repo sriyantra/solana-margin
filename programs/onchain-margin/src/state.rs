@@ -22,6 +22,8 @@ pub struct Exchange {
 )]
 pub struct Collateral {
     pub mint: Pubkey,
+    /// The token account that holds every deposit of this mint.
+    pub vault: Pubkey,
     pub feed: Pubkey,
     pub decimals: u8,
     pub haircut_bps: u16,

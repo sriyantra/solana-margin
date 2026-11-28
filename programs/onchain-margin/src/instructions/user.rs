@@ -32,15 +32,17 @@ pub fn handle_open_account(ctx: Context<OpenAccount>) -> Result<()> {
 }
 
 /// The vault must be the one that holds the collateral listed at `index`.
-fn check_vault(exchange: &Exchange, index: u8, vault: &TokenAccount) -> Result<usize> {
+/// Its address was derived and stored when the collateral was listed, so
+/// comparing with it replaces deriving the address again on every call.
+fn check_vault(exchange: &Exchange, index: u8, vault: &Pubkey) -> Result<usize> {
     let index = usize::from(index);
     require!(
         index < usize::from(exchange.collateral_count),
         ErrorCode::BadIndex
     );
     require_keys_eq!(
-        vault.mint,
-        exchange.collaterals[index].mint,
+        *vault,
+        exchange.collaterals[index].vault,
         ErrorCode::WrongVault
     );
     Ok(index)
@@ -53,7 +55,7 @@ pub struct Deposit<'info> {
     pub exchange: Account<'info, Exchange>,
     #[account(mut, seeds = [MARGIN_SEED, owner.key().as_ref()], bump = margin.bump)]
     pub margin: Account<'info, MarginAccount>,
-    #[account(mut, seeds = [VAULT_SEED, vault.mint.as_ref()], bump)]
+    #[account(mut)]
     pub vault: Account<'info, TokenAccount>,
     #[account(mut)]
     pub owner_tokens: Account<'info, TokenAccount>,
@@ -62,7 +64,7 @@ pub struct Deposit<'info> {
 
 pub fn handle_deposit(ctx: Context<Deposit>, index: u8, amount: u64) -> Result<()> {
     require!(amount > 0, ErrorCode::BadAmount);
-    let index = check_vault(&ctx.accounts.exchange, index, &ctx.accounts.vault)?;
+    let index = check_vault(&ctx.accounts.exchange, index, &ctx.accounts.vault.key())?;
 
     token::transfer(
         CpiContext::new(
@@ -88,7 +90,7 @@ pub struct Withdraw<'info> {
     pub exchange: Account<'info, Exchange>,
     #[account(mut, seeds = [MARGIN_SEED, owner.key().as_ref()], bump = margin.bump)]
     pub margin: Account<'info, MarginAccount>,
-    #[account(mut, seeds = [VAULT_SEED, vault.mint.as_ref()], bump)]
+    #[account(mut)]
     pub vault: Account<'info, TokenAccount>,
     #[account(mut)]
     pub owner_tokens: Account<'info, TokenAccount>,
@@ -97,7 +99,7 @@ pub struct Withdraw<'info> {
 
 pub fn handle_withdraw(ctx: Context<Withdraw>, index: u8, amount: u64) -> Result<()> {
     require!(amount > 0, ErrorCode::BadAmount);
-    let index = check_vault(&ctx.accounts.exchange, index, &ctx.accounts.vault)?;
+    let index = check_vault(&ctx.accounts.exchange, index, &ctx.accounts.vault.key())?;
 
     let held = &mut ctx.accounts.margin.collateral[index];
     *held = held

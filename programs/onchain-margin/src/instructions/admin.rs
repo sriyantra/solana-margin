@@ -107,6 +107,7 @@ pub fn handle_add_collateral(ctx: Context<AddCollateral>, haircut_bps: u16) -> R
     require!(count < MAX_COLLATERALS, ErrorCode::TableFull);
     exchange.collaterals[count] = Collateral {
         mint,
+        vault: ctx.accounts.vault.key(),
         feed: ctx.accounts.feed.key(),
         decimals,
         haircut_bps,
